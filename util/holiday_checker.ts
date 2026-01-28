@@ -14,13 +14,7 @@ export type EventDayInfo = {
     isHoliday: boolean; // 休日の場合, true
 }
 
-/**
- * 指定の年月のイベント日一覧を返す
- * @param year 
- * @param month 0開始 
- * @returns 
- */
-export function getEventDaysOfMonth(year: number, month: number): EventInfo[] {
+function getBaseEventDaysOfMonth(year: number, month: number): EventInfo[] {
     const list: EventInfo[] = [];
     if (month === 0) {
         list.push({
@@ -377,6 +371,63 @@ export function getEventDaysOfMonth(year: number, month: number): EventInfo[] {
             }
         })
 
+    }
+
+    return list;
+}
+
+/**
+ * 指定の年月のイベント日一覧を返す
+ * @param year 
+ * @param month 0開始 
+ * @returns 
+ */
+export function getEventDaysOfMonth(year: number, month: number): EventInfo[] {
+    const list = getBaseEventDaysOfMonth(year, month);
+
+    // 国民の休日
+    // 祝日法第3条第3項:
+    // - 前日と翌日の両方を「国民の祝日」に挟まれた平日は休日とする。
+    const prevMonth = dayjs(new Date(year, month, 1)).add(-1, 'month');
+    const nextMonth = dayjs(new Date(year, month, 1)).add(1, 'month');
+    const baseHolidays = [
+        ...list,
+        ...getBaseEventDaysOfMonth(prevMonth.year(), prevMonth.month()),
+        ...getBaseEventDaysOfMonth(nextMonth.year(), nextMonth.month()),
+    ]
+        .filter(item => item.info.isHoliday)
+        .map(item => {
+            return new Date(item.date.year, item.date.month, item.date.day);
+        });
+    const holidayKeySet = new Set(baseHolidays.map(item => {
+        return `${item.getFullYear()}-${item.getMonth()}-${item.getDate()}`;
+    }));
+    const hasHoliday = (date: Date) => {
+        return holidayKeySet.has(`${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`);
+    };
+    const daysInMonth = dayjs(new Date(year, month, 1)).daysInMonth();
+    for (let day = 1; day <= daysInMonth; day++) {
+        const date = new Date(year, month, day);
+        const weekday = date.getDay();
+        if (weekday === 0 || weekday === 6) continue;
+        const alreadyHoliday = list.some(item => {
+            return item.info.isHoliday && item.date.year === year && item.date.month === month && item.date.day === day;
+        });
+        if (alreadyHoliday) continue;
+        const prevDate = dayjs(date).add(-1, 'day').toDate();
+        const nextDate = dayjs(date).add(1, 'day').toDate();
+        if (!hasHoliday(prevDate) || !hasHoliday(nextDate)) continue;
+        list.push({
+            date: {
+                year,
+                month,
+                day,
+            },
+            info: {
+                eventName: '国民の休日',
+                isHoliday: true,
+            }
+        });
     }
 
     // 振替休日
