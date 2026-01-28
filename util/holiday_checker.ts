@@ -21,6 +21,10 @@ export type EventDayInfo = {
  * @returns 
  */
 export function getEventDaysOfMonth(year: number, month: number): EventInfo[] {
+    return getEventDaysOfMonthInternal(year, month, true);
+}
+
+function getEventDaysOfMonthInternal(year: number, month: number, includeBridgeHoliday: boolean): EventInfo[] {
     const list: EventInfo[] = [];
     if (month === 0) {
         list.push({
@@ -414,8 +418,85 @@ export function getEventDaysOfMonth(year: number, month: number): EventInfo[] {
         })
     })
 
+    // 祝日法第3条第3項:
+    // - 前日と翌日の両方を「国民の祝日」に挟まれた平日を休日とする（いわゆる「国民の休日」）。
+    if (includeBridgeHoliday) {
+        addBridgeHolidays(list, year, month);
+    }
+
     // console.log('list', list);
     return list;
+}
+
+function addBridgeHolidays(list: EventInfo[], year: number, month: number): void {
+    const currentHolidaySet = new Set(
+        list
+            .filter(item => item.info.isHoliday)
+            .map(item => buildDateKey(item.date.year, item.date.month, item.date.day))
+    );
+
+    const previousMonthDate = new Date(year, month - 1, 1);
+    const nextMonthDate = new Date(year, month + 1, 1);
+    const previousHolidaySet = buildHolidaySet(previousMonthDate.getFullYear(), previousMonthDate.getMonth());
+    const nextHolidaySet = buildHolidaySet(nextMonthDate.getFullYear(), nextMonthDate.getMonth());
+
+    const lastDay = new Date(year, month + 1, 0).getDate();
+    for (let day = 1; day <= lastDay; day++) {
+        const targetDate = new Date(year, month, day);
+        const weekday = targetDate.getDay();
+        if (weekday === 0 || weekday === 6) continue;
+
+        const dateKey = buildDateKey(year, month, day);
+        if (currentHolidaySet.has(dateKey)) continue;
+
+        const previousDate = new Date(year, month, day - 1);
+        const nextDate = new Date(year, month, day + 1);
+
+        if (isHolidayDate(previousDate, currentHolidaySet, previousHolidaySet, nextHolidaySet)
+            && isHolidayDate(nextDate, currentHolidaySet, previousHolidaySet, nextHolidaySet)) {
+            list.push({
+                date: {
+                    year,
+                    month,
+                    day,
+                },
+                info: {
+                    eventName: '国民の休日',
+                    isHoliday: true,
+                }
+            });
+            currentHolidaySet.add(dateKey);
+        }
+    }
+}
+
+function isHolidayDate(
+    date: Date,
+    currentHolidaySet: Set<string>,
+    previousHolidaySet: Set<string>,
+    nextHolidaySet: Set<string>
+): boolean {
+    const dateKey = buildDateKey(date.getFullYear(), date.getMonth(), date.getDate());
+    const currentDate = currentHolidaySet.has(dateKey);
+    if (currentDate) return true;
+
+    const previousDate = previousHolidaySet.has(dateKey);
+    if (previousDate) return true;
+
+    return nextHolidaySet.has(dateKey);
+}
+
+function buildHolidaySet(year: number, month: number): Set<string> {
+    const list = getEventDaysOfMonthInternal(year, month, false);
+    return new Set(
+        list
+            .filter(item => item.info.isHoliday)
+            .map(item => buildDateKey(item.date.year, item.date.month, item.date.day))
+    );
+}
+
+function buildDateKey(year: number, month: number, day: number): string {
+    return `${year}-${month}-${day}`;
 }
 
 /**
